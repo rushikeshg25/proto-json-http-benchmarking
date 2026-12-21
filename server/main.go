@@ -26,20 +26,29 @@ func jsonHandler(w http.ResponseWriter, r *http.Request) {
 		log.Println(err)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(user)
 }
 
 func protoHandler(w http.ResponseWriter, r *http.Request) {
 	var user u.User
-	body, _ := io.ReadAll(r.Body)
-	err := proto.Unmarshal(body, &user)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "reading request", http.StatusBadRequest)
+		return
+	}
+	err = proto.Unmarshal(body, &user)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		log.Println(err)
 		return
 	}
-	data, _ := proto.Marshal(&user)
+	data, err := proto.Marshal(&user)
+	if err != nil {
+		http.Error(w, "encoding response", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)
 
@@ -49,5 +58,5 @@ func main() {
 	http.HandleFunc("/json", jsonHandler)
 	http.HandleFunc("/proto", protoHandler)
 	log.Println("Listening on Port :8080")
-	http.ListenAndServe(":8080", nil)
+	log.Fatal(http.ListenAndServe(":8080", nil))
 }
