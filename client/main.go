@@ -5,6 +5,7 @@ import (
 	u "client/pb"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"time"
@@ -20,26 +21,22 @@ type UserJSON struct {
 	Score    float32 `json:"score"`
 }
 
-func benchmarkJSON(user UserJSON) time.Duration {
-	data, _ := json.Marshal(user)
-	start := time.Now()
-	resp, err := http.Post("http://localhost:8080/json", "application/json", bytes.NewReader(data))
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer resp.Body.Close()
-	return time.Since(start)
-}
+var client = &http.Client{Timeout: 10 * time.Second}
 
-func benchmarkProto(user u.User) time.Duration {
-	data, _ := proto.Marshal(&user)
+func roundTrip(url, contentType string, data []byte) (time.Duration, error) {
 	start := time.Now()
-	resp, err := http.Post("http://localhost:8080/proto", "application/octet-stream", bytes.NewReader(data))
+	resp, err := client.Post(url, contentType, bytes.NewReader(data))
 	if err != nil {
-		log.Fatal(err)
+		return 0, err
 	}
 	defer resp.Body.Close()
-	return time.Since(start)
+	if _, err = io.Copy(io.Discard, resp.Body); err != nil {
+		return 0, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("%s: %s", url, resp.Status)
+	}
+	return time.Since(start), nil
 }
 
 func average(durations []time.Duration) time.Duration {
@@ -66,13 +63,29 @@ func main() {
 		Score:    100.0,
 	}
 
+	jsonData, err := json.Marshal(userJson)
+	if err != nil {
+		log.Fatal(err)
+	}
+	protoData, err := proto.Marshal(&userProto)
+	if err != nil {
+		log.Fatal(err)
+	}
 	var jsonTimes []time.Duration
 	var protoTimes []time.Duration
 
 	// Run 3 benchmarks each
 	for i := 0; i < 3; i++ {
-		jsonTimes = append(jsonTimes, benchmarkJSON(userJson))
-		protoTimes = append(protoTimes, benchmarkProto(userProto))
+		jt, err := roundTrip("http://localhost:8080/json", "application/json", jsonData)
+		if err != nil {
+			log.Fatal(err)
+		}
+		pt, err := roundTrip("http://localhost:8080/proto", "application/octet-stream", protoData)
+		if err != nil {
+			log.Fatal(err)
+		}
+		jsonTimes = append(jsonTimes, jt)
+		protoTimes = append(protoTimes, pt)
 	}
 
 	// Print result in table

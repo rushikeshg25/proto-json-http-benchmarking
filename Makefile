@@ -2,8 +2,8 @@
 
 client:
 	@echo "Running client"
-	@go run client/main.go
+	@cd client && go run .
 
 server:
 	@echo "Running server"
-	@go run server/main.go
+	@cd server && go run .
